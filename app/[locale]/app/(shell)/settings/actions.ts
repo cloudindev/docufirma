@@ -7,6 +7,8 @@ import { assertWebhookUrl, sendTestWebhook } from "@/lib/api/webhooks";
 import { hasActivePlan } from "@/lib/credits";
 import { cookies } from "next/headers";
 import sharp from "sharp";
+import { deleteUserAccount } from "@/lib/account/delete";
+import { saveAutoRechargeSettings } from "@/lib/credits/auto-recharge";
 import { type ActionResult, fail, ok, zodFieldErrors } from "@/lib/actions/result";
 import { authErrorKey } from "@/lib/auth/errors";
 import { resetPasswordSchema } from "@/lib/auth/schemas";
@@ -21,7 +23,6 @@ import {
   profileSchema,
 } from "@/lib/profile/schemas";
 import { BUCKETS, paths } from "@/lib/storage/paths";
-import { cancelSubscriptionsForDeletedAccount } from "@/lib/stripe/account";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -80,22 +81,9 @@ export async function saveAutoRecharge(raw: unknown): Promise<ActionResult> {
   if (!user) return fail("unauthorized");
   const parsed = autoRechargeSchema.safeParse(raw);
   if (!parsed.success) return fail("validation", zodFieldErrors(parsed.error));
-  const { kind, enabled, threshold, packSlug } = parsed.data;
-  const admin = createAdminClient();
-  const { data: pack } = await admin
-    .from("credit_packs")
-    .select("id")
-    .eq("slug", packSlug)
-    .eq("kind", kind)
-    .eq("active", true)
-    .maybeSingle();
-  if (!pack) return fail("validation", { packSlug: "invalid" });
-  const { error } = await admin.from("auto_recharge").upsert(
-    // Saving clears a previous failure so the user can resume after fixing the card.
-    { user_id: user.id, kind, enabled, threshold, pack_id: pack.id, last_error: null },
-    { onConflict: "user_id,kind" },
-  );
-  if (error) return fail("generic");
+  const res = await saveAutoRechargeSettings(user.id, parsed.data);
+  if (res === "invalid_pack") return fail("validation", { packSlug: "invalid" });
+  if (res === "error") return fail("generic");
   revalidateApp();
   return ok();
 }
@@ -162,33 +150,7 @@ export async function deleteAccount(
   const user = await getSessionUser();
   if (!user) return fail("unauthorized");
   if (confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) return fail("mismatch");
-  const admin = createAdminClient();
-
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("stripe_customer_id")
-    .eq("id", user.id)
-    .maybeSingle();
-  await cancelSubscriptionsForDeletedAccount(profile?.stripe_customer_id ?? null);
-
-  const { data, error } = await admin.rpc("delete_user_account", { p_user_id: user.id });
-  if (error) {
-    console.error("[delete-account]", error.message);
-    return fail("generic");
-  }
-  const files = ((data as { paths?: string[] } | null)?.paths ?? []).filter(Boolean);
-  const byBucket = new Map<string, string[]>();
-  for (const full of files) {
-    const [bucket, ...rest] = full.split("/");
-    if (!bucket || rest.length === 0) continue;
-    byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), rest.join("/")]);
-  }
-  for (const [bucket, list] of byBucket) {
-    for (let i = 0; i < list.length; i += 100)
-      await admin.storage.from(bucket).remove(list.slice(i, i + 100));
-  }
-
-  await admin.auth.admin.deleteUser(user.id);
+  if (!(await deleteUserAccount(createAdminClient(), user.id))) return fail("generic");
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect({ href: "/", locale: isLocale(localeRaw) ? localeRaw : "es" });

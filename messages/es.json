@@ -1487,7 +1487,7 @@
       },
       "quickstart": {
         "h": "Primer envío en una llamada",
-        "p": "Crea el envío con sus firmantes y un documento en base64 (hasta 3 MB) y envíalo a la vez con send: true. La respuesta incluye el estado de cada firmante y el código de verificación."
+        "p": "Crea el envío con sus firmantes y un documento en base64 (hasta 3 MB) y envíalo a la vez con send: true. La respuesta incluye el estado de cada firmante y el código de verificación. Con metadata puedes guardar tus propias referencias (hasta 20 claves), que vuelven en la API y en los webhooks."
       },
       "uploads": {
         "h": "Documentos grandes",
@@ -1548,9 +1548,37 @@
           "envelope_completed": "Todos han firmado y los PDF están sellados y listos.",
           "envelope_declined": "Un firmante ha rechazado firmar.",
           "envelope_expired": "El envío ha caducado sin completarse.",
-          "envelope_canceled": "Has cancelado el envío."
+          "envelope_canceled": "Has cancelado el envío.",
+          "account_updated": "Solo partners: una subcuenta ha cambiado de plan, ha comprado un pack o se ha recargado."
         },
         "verify": "Verifica la firma: calcula el HMAC-SHA256 de «t.cuerpo» con tu secreto y compáralo con v1. Rechaza mensajes con t de hace más de 5 minutos."
+      },
+      "partners": {
+        "h": "Plataformas y partners",
+        "p": "Si tienes un software con tus propios clientes (por ejemplo, un CRM), puedes ofrecerles la firma de DocuFirma como un módulo más. Con una clave de partner (df_partner_…, la facilitamos nosotros) creas una cuenta de DocuFirma para cada cliente que activa el módulo y trabajas en su nombre. Cada cliente paga su Plan Pro y sus packs directamente a DocuFirma, con facturas a su nombre; tú no gestionas cobros.",
+        "steps": {
+          "s1": "Activación: crea la subcuenta del cliente con POST /accounts y guarda su id. Es idempotente por external_id (el id del cliente en tu software).",
+          "s2": "Pago: pide un enlace de Stripe con POST /accounts/{id}/checkout (Plan Pro o un pack) y ábrelo en tu interfaz. Al terminar, Stripe vuelve a tu success_url, que debe estar en uno de tus dominios registrados. El portal de facturación (tarjeta, facturas, baja) se abre con POST /accounts/{id}/billing-portal.",
+          "s3": "Uso: llama a cualquier endpoint de la API v1 con tu clave de partner y la cabecera DocuFirma-Account: <id de la subcuenta>. Guarda tu referencia en metadata (por ejemplo, el id del presupuesto) para reconocerla en los webhooks.",
+          "s4": "Avisos: configura un único webhook de partner (PUT /webhook). Recibe los eventos de todos tus clientes, con el campo account, y además account.updated cuando cambia su plan, compran un pack o hay una recarga automática."
+        },
+        "endpoints": "Endpoints de partner (base /api/partner/v1)",
+        "items": {
+          "list": "Lista tus subcuentas; filtra por external_id.",
+          "create": "Activa el módulo para un cliente (idempotente por external_id).",
+          "get": "Subcuenta: plan, firmas, SMS y recarga automática.",
+          "update": "Actualiza nombre, empresa, NIF o idioma.",
+          "delete": "Desactiva el módulo: cancela el plan y borra los datos de la cuenta.",
+          "checkout": "Enlace de pago de Stripe para el Plan Pro o un pack.",
+          "portal": "Enlace al portal de facturación de Stripe.",
+          "recharge": "Recarga automática de firmas o SMS al llegar a un mínimo.",
+          "packs": "Packs a la venta (IVA incluido).",
+          "webhook": "Consulta o configura el webhook de partner (el secreto se devuelve al crearlo).",
+          "rotate": "Regenera el secreto del webhook.",
+          "test": "Envía un evento ping de prueba."
+        },
+        "example": "Ejemplo en Next.js (servidor de tu CRM)",
+        "note": "La clave de partner da acceso a todos tus clientes: úsala solo en el servidor, nunca en el navegador. Para darte de alta como partner, escríbenos."
       }
     }
   }

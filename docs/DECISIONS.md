@@ -288,3 +288,21 @@ Opciones por firmante en el asistente de envío:
 declined|expired|canceled` (+ `ping` de prueba), firmados con `DocuFirma-Signature: t=…,v1=HMAC-SHA256(t.body)`.
   Entrega en `after()` con 2 reintentos, sin seguir redirecciones y con protección SSRF (solo HTTPS a IP públicas,
   comprobado también al enviar). `WEBHOOK_ALLOW_PRIVATE=1` solo para desarrollo y e2e.
+
+## D-042 · API de partners (CRM como noticrm): subcuentas gestionadas
+
+- Una plataforma (p. ej. un CRM) integra DocuFirma como módulo. Cada cliente del CRM es una **cuenta DocuFirma propia**
+  (subcuenta) que paga su Plan Pro y sus packs de prepago (firmas y SMS) con su propio cliente de Stripe; el partner no
+  intermedia cobros.
+- Alta del partner por el operador: `POST /api/admin/partners` (con `CRON_SECRET`) con `name` y `return_hosts`. Tabla
+  `partners` sin acceso desde el navegador; clave `df_partner_…` guardada solo como SHA-256, rotable.
+- `/api/partner/v1`: cuentas (crear idempotente por `external_id`, listar, ver, editar, borrar = borrado completo de la
+  cuenta), enlaces de Checkout (suscripción o pack) y del portal de Stripe, recarga automática, catálogo de packs y un
+  webhook único del partner. Las URLs de vuelta deben ser HTTPS a un dominio (o subdominio) de `return_hosts`.
+- Actuar en nombre de una subcuenta: la misma API v1 con la clave del partner y `DocuFirma-Account: <id>`. Solo cuentas
+  con `profiles.partner_id` = el partner (si no, 404); se exige el Plan Pro de la subcuenta igual que con su propia
+  clave. Límite de 600 peticiones/min por partner.
+- El webhook del partner recibe los eventos de sobre de todas sus subcuentas con `account: { id, external_id }`, más
+  `account.updated` (suscripción, compras, recargas automáticas) para refrescar plan y saldos en el CRM.
+- `envelopes.metadata` (≤ 20 claves, ≤ 4 KB) guarda referencias del CRM (p. ej. `quote_id`) y vuelve en la API y en
+  los webhooks.

@@ -1,4 +1,5 @@
 import "server-only";
+import { dispatchAccountEvent } from "@/lib/api/webhooks";
 import { sendAccountNotice } from "@/lib/email";
 import { appUrl } from "@/lib/env-public";
 import { getPathname } from "@/lib/i18n/navigation";
@@ -46,9 +47,42 @@ export async function triggerAutoRecharge(userId: string, kind: RechargeKind) {
     const outcome = await runAutoRecharge({ stripe: getStripe(), admin, notify }, userId, kind);
     if (outcome.status === "failed")
       console.warn(`[auto-recharge] ${kind} for ${userId} failed: ${outcome.reason}`);
+    if (outcome.status !== "skipped")
+      await dispatchAccountEvent(userId, `auto_recharge_${outcome.status}`);
     return outcome;
   } catch (error) {
     console.error(`[auto-recharge] ${kind} for ${userId}:`, (error as Error).message);
     return { status: "failed", reason: "internal" } as const;
   }
+}
+
+/**
+ * Saves the automatic top-up settings of one kind. Saving clears a previous failure so the
+ * account can resume after fixing the card. Shared by Settings and the partner API.
+ */
+export async function saveAutoRechargeSettings(
+  userId: string,
+  s: { kind: RechargeKind; enabled: boolean; threshold: number; packSlug: string },
+): Promise<"ok" | "invalid_pack" | "error"> {
+  const admin = createAdminClient();
+  const { data: pack } = await admin
+    .from("credit_packs")
+    .select("id")
+    .eq("slug", s.packSlug)
+    .eq("kind", s.kind)
+    .eq("active", true)
+    .maybeSingle();
+  if (!pack) return "invalid_pack";
+  const { error } = await admin.from("auto_recharge").upsert(
+    {
+      user_id: userId,
+      kind: s.kind,
+      enabled: s.enabled,
+      threshold: s.threshold,
+      pack_id: pack.id,
+      last_error: null,
+    },
+    { onConflict: "user_id,kind" },
+  );
+  return error ? "error" : "ok";
 }

@@ -12,6 +12,8 @@
 | `GET /api/cron/expire`                     | ídem                                 | Caduca sobres vencidos, libera firmas, avisa al remitente.                                                         |
 | `GET /api/cron/retry-tsa`                  | ídem                                 | Reintenta cierres pendientes y sellos de tiempo fallidos (cada 5 min).                                             |
 | `GET /auth/callback`, `GET /auth/confirm`  | —                                    | Callbacks de Supabase Auth.                                                                                        |
+| `POST\|GET /api/admin/partners`            | `Authorization: Bearer $CRON_SECRET` | Alta y listado de plataformas partner (CRM). Devuelve la clave `df_partner_…` una sola vez (D-042).                |
+| `POST /api/admin/partners/{id}/rotate-key` | ídem                                 | Genera una clave de partner nueva e invalida la anterior.                                                          |
 
 Las acciones de la app y de la vista del firmante son **Server Actions** (no API pública).
 Los crons los programa Supabase con `pg_cron` y los lanza `pg_net` contra estos endpoints (migración

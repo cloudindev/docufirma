@@ -136,6 +136,11 @@ evidencias cifradas con ella (retención: `BIOMETRIC_RETENTION_YEARS`).
 REST en `/api/v1` para cuentas con el Plan Pro (claves en Ajustes → API y webhooks). Documentación en
 `/es/desarrolladores` y especificación en `/api/v1/openapi.json`. Código en `lib/api/` y `app/api/v1/`; ver D-041.
 
+Plataformas partner (p. ej. un CRM que ofrece la firma como módulo): alta con
+`curl -X POST https://docufirma.es/api/admin/partners -H "Authorization: Bearer $CRON_SECRET" -H "content-type: application/json" -d '{"name":"noticrm","return_hosts":["noticrm.com"]}'`
+(la clave `df_partner_…` se muestra una vez). Rutas en `app/api/partner/v1/`; ver D-042 y la sección «Partners» de la
+documentación.
+
 ## CI
 
 `.github/workflows/ci.yml`: en cada PR, formato + lint + typecheck + Vitest y los tests SQL contra Postgres; en `main`,

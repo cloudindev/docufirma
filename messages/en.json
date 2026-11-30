@@ -1487,7 +1487,7 @@
       },
       "quickstart": {
         "h": "First envelope in one call",
-        "p": "Create the envelope with its signers and a base64 document (up to 3 MB) and send it at once with send: true. The response includes each signer's status and the verification code."
+        "p": "Create the envelope with its signers and a base64 document (up to 3 MB) and send it at once with send: true. The response includes each signer's status and the verification code. With metadata you can store your own references (up to 20 keys), returned by the API and in webhooks."
       },
       "uploads": {
         "h": "Large documents",
@@ -1548,9 +1548,37 @@
           "envelope_completed": "Everyone signed and the PDFs are timestamped and ready.",
           "envelope_declined": "A signer declined to sign.",
           "envelope_expired": "The envelope expired before completion.",
-          "envelope_canceled": "You canceled the envelope."
+          "envelope_canceled": "You canceled the envelope.",
+          "account_updated": "Partners only: a sub-account changed plan, bought a pack or was topped up."
         },
         "verify": "Verify the signature: compute the HMAC-SHA256 of “t.body” with your secret and compare it with v1. Reject messages whose t is older than 5 minutes."
+      },
+      "partners": {
+        "h": "Platforms and partners",
+        "p": "If you run software with your own customers (a CRM, for example), you can offer DocuFirma signatures as one more module. With a partner key (df_partner_…, issued by us) you create a DocuFirma account for each customer who enables the module and work on their behalf. Each customer pays their Pro plan and packs directly to DocuFirma, with invoices in their name; you do not handle payments.",
+        "steps": {
+          "s1": "Activation: create the customer's sub-account with POST /accounts and store its id. It is idempotent per external_id (the customer's id in your software).",
+          "s2": "Payment: request a Stripe link with POST /accounts/{id}/checkout (Pro plan or a pack) and open it in your interface. Afterwards Stripe returns to your success_url, which must be on one of your registered domains. The billing portal (card, invoices, cancellation) opens with POST /accounts/{id}/billing-portal.",
+          "s3": "Usage: call any v1 endpoint with your partner key and the DocuFirma-Account: <sub-account id> header. Store your reference in metadata (e.g. the quote id) to recognise it in webhooks.",
+          "s4": "Notifications: set one partner webhook (PUT /webhook). It receives the events of all your customers, with an account field, plus account.updated when their plan changes, they buy a pack or an automatic top-up runs."
+        },
+        "endpoints": "Partner endpoints (base /api/partner/v1)",
+        "items": {
+          "list": "Lists your sub-accounts; filter by external_id.",
+          "create": "Enables the module for a customer (idempotent per external_id).",
+          "get": "Sub-account: plan, signatures, SMS and automatic top-up.",
+          "update": "Updates name, company, tax id or language.",
+          "delete": "Disables the module: cancels the plan and erases the account's data.",
+          "checkout": "Stripe payment link for the Pro plan or a pack.",
+          "portal": "Link to the Stripe billing portal.",
+          "recharge": "Automatic top-up of signatures or SMS at a minimum balance.",
+          "packs": "Packs on sale (VAT included).",
+          "webhook": "Reads or sets the partner webhook (the secret is returned when created).",
+          "rotate": "Regenerates the webhook secret.",
+          "test": "Sends a test ping event."
+        },
+        "example": "Next.js example (your CRM's server)",
+        "note": "The partner key gives access to all your customers: use it on the server only, never in the browser. To become a partner, contact us."
       }
     }
   }

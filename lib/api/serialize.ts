@@ -71,6 +71,7 @@ export function serializeEnvelope(e: Envelope, signers?: Signer[], documents?: D
     expiry_days: e.expiry_days,
     reminder_days: e.reminder_days,
     verification_code: e.verification_code,
+    metadata: (e.metadata ?? {}) as Record<string, string>,
     created_at: e.created_at,
     sent_at: e.sent_at,
     expires_at: e.expires_at,

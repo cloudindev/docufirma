@@ -147,6 +147,13 @@ async function applySettings(ctx: ApiContext, envelopeId: string, input: UpdateE
   if (!parsed.success) throw invalid(parsed.error.issues, { envelope_id: envelopeId });
   if (!(await writeDraftSettings(ctx.admin, envelopeId, parsed.data)))
     throw new Error("could not save the envelope settings");
+  if (input.metadata !== undefined) {
+    const { error } = await ctx.admin
+      .from("envelopes")
+      .update({ metadata: input.metadata })
+      .eq("id", envelopeId);
+    if (error) throw new Error(error.message);
+  }
 }
 
 export async function createEnvelope(ctx: ApiContext, input: CreateEnvelopeIn) {

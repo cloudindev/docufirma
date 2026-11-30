@@ -7,6 +7,54 @@ export type Database = {
   __InternalSupabase: { PostgrestVersion: "13" };
   public: {
     Tables: {
+      partners: {
+        Row: {
+          created_at: string;
+          id: string;
+          key_hash: string;
+          key_prefix: string;
+          name: string;
+          return_hosts: string[];
+          revoked_at: string | null;
+          updated_at: string;
+          webhook_last_delivery_at: string | null;
+          webhook_last_error: string | null;
+          webhook_last_status: number | null;
+          webhook_secret: string | null;
+          webhook_url: string | null;
+        };
+        Insert: {
+          created_at?: string;
+          id?: string;
+          key_hash: string;
+          key_prefix: string;
+          name: string;
+          return_hosts?: string[];
+          revoked_at?: string | null;
+          updated_at?: string;
+          webhook_last_delivery_at?: string | null;
+          webhook_last_error?: string | null;
+          webhook_last_status?: number | null;
+          webhook_secret?: string | null;
+          webhook_url?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          key_hash?: string;
+          key_prefix?: string;
+          name?: string;
+          return_hosts?: string[];
+          revoked_at?: string | null;
+          updated_at?: string;
+          webhook_last_delivery_at?: string | null;
+          webhook_last_error?: string | null;
+          webhook_last_status?: number | null;
+          webhook_secret?: string | null;
+          webhook_url?: string | null;
+        };
+        Relationships: [];
+      };
       api_keys: {
         Row: {
           created_at: string;
@@ -429,6 +477,7 @@ export type Database = {
       };
       envelopes: {
         Row: {
+          metadata: Json;
           all_signed_at: string | null;
           canceled_at: string | null;
           completed_at: string | null;
@@ -453,6 +502,7 @@ export type Database = {
           verification_code: string | null;
         };
         Insert: {
+          metadata?: Json;
           all_signed_at?: string | null;
           canceled_at?: string | null;
           completed_at?: string | null;
@@ -477,6 +527,7 @@ export type Database = {
           verification_code?: string | null;
         };
         Update: {
+          metadata?: Json;
           all_signed_at?: string | null;
           canceled_at?: string | null;
           completed_at?: string | null;
@@ -558,6 +609,8 @@ export type Database = {
       };
       profiles: {
         Row: {
+          partner_external_id: string | null;
+          partner_id: string | null;
           company_name: string | null;
           created_at: string;
           email: string;
@@ -575,6 +628,8 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          partner_external_id?: string | null;
+          partner_id?: string | null;
           company_name?: string | null;
           created_at?: string;
           email: string;
@@ -592,6 +647,8 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          partner_external_id?: string | null;
+          partner_id?: string | null;
           company_name?: string | null;
           created_at?: string;
           email?: string;
@@ -1177,7 +1234,7 @@ export type Database = {
       mark_signer_viewed: { Args: { p_token_hash: string; p_ip?: string; p_user_agent?: string }; Returns: Json };
       owns_draft_envelope: { Args: { p_envelope_id: string }; Returns: boolean };
       owns_envelope: { Args: { p_envelope_id: string }; Returns: boolean };
-      provision_user: { Args: { p_user_id: string }; Returns: { id: string; email: string; first_name: string; last_name: string; company_name: string; tax_id: string; locale: string; logo_path: string; stripe_customer_id: string; onboarding_completed: boolean; notify_on_view: boolean; notify_on_complete: boolean; notify_marketing: boolean; created_at: string; updated_at: string } };
+      provision_user: { Args: { p_user_id: string }; Returns: { partner_id: string; partner_external_id: string; id: string; email: string; first_name: string; last_name: string; company_name: string; tax_id: string; locale: string; logo_path: string; stripe_customer_id: string; onboarding_completed: boolean; notify_on_view: boolean; notify_on_complete: boolean; notify_marketing: boolean; created_at: string; updated_at: string } };
       rate_limit_hit: { Args: { p_key: string; p_limit: number; p_window_seconds: number }; Returns: { allowed: boolean; remaining: number; reset_at: string }[] };
       record_reminder: { Args: { p_signer_id: string; p_resend_id?: string }; Returns: undefined };
       record_signer_event: { Args: { p_token_hash: string; p_type: Database["public"]["Enums"]["envelope_event_type"]; p_metadata?: Json; p_ip?: string; p_user_agent?: string }; Returns: undefined };

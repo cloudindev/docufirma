@@ -1,4 +1,6 @@
 import "server-only";
+import { after } from "next/server";
+import { dispatchAccountEvent } from "@/lib/api/webhooks";
 import type Stripe from "stripe";
 import { sendAccountNotice } from "@/lib/email";
 import { appUrl } from "@/lib/env-public";
@@ -82,6 +84,7 @@ async function upsertSubscription(admin: AdminSupabase, sub: Stripe.Subscription
     .from("subscriptions")
     .upsert(row, { onConflict: "stripe_subscription_id" });
   if (error) throw new Error(error.message);
+  after(() => dispatchAccountEvent(userId, "subscription"));
 }
 
 async function grantPack(admin: AdminSupabase, session: Stripe.Checkout.Session) {
@@ -116,6 +119,7 @@ async function grantPack(admin: AdminSupabase, session: Stripe.Checkout.Session)
     p_pack_id: packId ?? undefined,
   });
   if (error) throw new Error(error.message);
+  after(() => dispatchAccountEvent(userId, kind === "sms" ? "sms_purchase" : "purchase"));
 }
 
 async function notifyPaymentFailed(admin: AdminSupabase, invoice: Stripe.Invoice) {

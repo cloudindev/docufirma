@@ -31,13 +31,13 @@ export function openApiSpec(serverUrl: string) {
       title: "DocuFirma API",
       version: "1.0.0",
       description:
-        "Send documents for advanced electronic signature with a qualified timestamp. Available with the Pro plan.",
+        "Send documents for advanced electronic signature with a qualified timestamp. Available with the Pro plan. Partner platforms authenticate with a `df_partner_…` key and act for a sub-account with the `DocuFirma-Account` header; partner endpoints live under /api/partner/v1.",
     },
     servers: [{ url: `${serverUrl.replace(/\/$/, "")}/api/v1` }],
     security: [{ bearerAuth: [] }],
     components: {
       securitySchemes: {
-        bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "df_live_…" },
+        bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "df_live_… or df_partner_…" },
       },
       schemas: {
         Error: {
@@ -86,6 +86,12 @@ export function openApiSpec(serverUrl: string) {
             sequential: { type: "boolean" },
             expiry_days: { type: "integer", minimum: 1, maximum: LIMITS.maxExpiryDays },
             reminder_days: { type: "integer", minimum: 0, maximum: 30 },
+            metadata: {
+              type: "object",
+              maxProperties: 20,
+              additionalProperties: { type: "string", maxLength: 500 },
+              description: "Your own references (e.g. a quote id), returned in webhooks.",
+            },
             signers: {
               type: "array",
               maxItems: LIMITS.maxSignersPerEnvelope,
@@ -158,6 +164,7 @@ export function openApiSpec(serverUrl: string) {
             expiry_days: { type: "integer" },
             reminder_days: { type: "integer" },
             verification_code: { type: ["string", "null"], examples: ["DF-7K2M-9QXA"] },
+            metadata: { type: "object", additionalProperties: { type: "string" } },
             created_at: { type: "string", format: "date-time" },
             sent_at: ts,
             expires_at: ts,
@@ -174,7 +181,12 @@ export function openApiSpec(serverUrl: string) {
           properties: {
             id: { type: "string", examples: ["evt_3f2c…"] },
             object: { const: "event" },
-            type: { type: "string", enum: [...WEBHOOK_EVENTS, "ping"] },
+            type: { type: "string", enum: [...WEBHOOK_EVENTS, "account.updated", "ping"] },
+            account: {
+              type: "object",
+              description: "Partner webhooks only: the sub-account the event belongs to.",
+              properties: { id: { type: "string" }, external_id: { type: ["string", "null"] } },
+            },
             created_at: { type: "string", format: "date-time" },
             data: {
               type: "object",
@@ -373,6 +385,7 @@ export function openApiSpec(serverUrl: string) {
           },
         },
       },
+      ...partnerPaths(serverUrl),
     },
     webhooks: {
       envelopeEvent: {
@@ -382,6 +395,156 @@ export function openApiSpec(serverUrl: string) {
           responses: { "200": { description: "Return any 2xx to acknowledge." } },
         },
       },
+    },
+  };
+}
+
+/** Partner platform endpoints (served from /api/partner/v1). */
+function partnerPaths(serverUrl: string) {
+  const servers = [{ url: `${serverUrl.replace(/\/$/, "")}/api/partner/v1` }];
+  const id = { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } };
+  const obj = (description: string) => ({
+    description,
+    content: { "application/json": { schema: { type: "object" } } },
+  });
+  const body = (properties: Record<string, object>, required: string[] = []) => ({
+    required: true,
+    content: { "application/json": { schema: { type: "object", required, properties } } },
+  });
+  const tags = ["Partners"];
+  return {
+    "/accounts": {
+      servers,
+      get: {
+        tags,
+        summary: "List sub-accounts (filter by external_id)",
+        parameters: [
+          { name: "external_id", in: "query", schema: { type: "string" } },
+          { name: "limit", in: "query", schema: { type: "integer", maximum: 100 } },
+          { name: "starting_after", in: "query", schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { "200": obj("List of accounts") },
+      },
+      post: {
+        tags,
+        summary: "Enable the module for a customer (idempotent per external_id)",
+        requestBody: body(
+          {
+            external_id: { type: "string" },
+            email: { type: "string", format: "email" },
+            first_name: { type: "string" },
+            last_name: { type: "string" },
+            company_name: { type: "string" },
+            tax_id: { type: "string" },
+            locale: { type: "string", enum: ["es", "en"] },
+          },
+          ["external_id", "email", "first_name", "last_name"],
+        ),
+        responses: {
+          "201": obj("Created"),
+          "200": obj("Already existed"),
+          "409": obj("Email already used by another DocuFirma account"),
+        },
+      },
+    },
+    "/accounts/{id}": {
+      servers,
+      parameters: [id],
+      get: { tags, summary: "Retrieve a sub-account", responses: { "200": obj("Account") } },
+      patch: {
+        tags,
+        summary: "Update name, company, tax id or language",
+        requestBody: body({
+          first_name: { type: "string" },
+          last_name: { type: "string" },
+          company_name: { type: "string" },
+          tax_id: { type: "string" },
+          locale: { type: "string" },
+        }),
+        responses: { "200": obj("Account") },
+      },
+      delete: {
+        tags,
+        summary: "Disable the module: cancel the plan and erase the account",
+        responses: { "200": obj("Deleted") },
+      },
+    },
+    "/accounts/{id}/checkout": {
+      servers,
+      parameters: [id],
+      post: {
+        tags,
+        summary: "Stripe Checkout link for the Pro plan or a pack",
+        requestBody: body(
+          {
+            type: { type: "string", enum: ["subscription", "pack"] },
+            pack: { type: "string", examples: ["pack-25", "sms-100"] },
+            success_url: { type: "string", format: "uri" },
+            cancel_url: { type: "string", format: "uri" },
+          },
+          ["type", "success_url", "cancel_url"],
+        ),
+        responses: {
+          "201": obj("{ url }"),
+          "409": obj("Already subscribed"),
+          "422": obj("Invalid"),
+        },
+      },
+    },
+    "/accounts/{id}/billing-portal": {
+      servers,
+      parameters: [id],
+      post: {
+        tags,
+        summary: "Stripe billing portal link",
+        requestBody: body({ return_url: { type: "string", format: "uri" } }, ["return_url"]),
+        responses: { "201": obj("{ url }") },
+      },
+    },
+    "/accounts/{id}/auto-recharge": {
+      servers,
+      parameters: [id],
+      put: {
+        tags,
+        summary: "Automatic top-up of signatures or SMS",
+        requestBody: body(
+          {
+            kind: { type: "string", enum: ["signatures", "sms"] },
+            enabled: { type: "boolean" },
+            threshold: { type: "integer", minimum: 0, maximum: 1000 },
+            pack: { type: "string" },
+          },
+          ["kind", "enabled", "threshold", "pack"],
+        ),
+        responses: { "200": obj("Account") },
+      },
+    },
+    "/packs": {
+      servers,
+      get: { tags, summary: "Packs on sale", responses: { "200": obj("Packs") } },
+    },
+    "/webhook": {
+      servers,
+      get: { tags, summary: "Partner webhook", responses: { "200": obj("Webhook") } },
+      put: {
+        tags,
+        summary: "Set the partner webhook URL (secret returned when first created)",
+        requestBody: body({ url: { type: "string", format: "uri" } }, ["url"]),
+        responses: { "200": obj("Webhook") },
+      },
+      delete: { tags, summary: "Remove the partner webhook", responses: { "200": obj("Deleted") } },
+    },
+    "/webhook/rotate-secret": {
+      servers,
+      post: {
+        tags,
+        summary: "Regenerate the webhook secret",
+        responses: { "200": obj("Webhook") },
+      },
+    },
+    "/webhook/test": {
+      servers,
+      post: { tags, summary: "Send a ping event", responses: { "200": obj("Delivered") } },
     },
   };
 }

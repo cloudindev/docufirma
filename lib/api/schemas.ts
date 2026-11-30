@@ -26,6 +26,11 @@ export const documentIn = z
   })
   .strict();
 
+/** Up to 20 string values (e.g. `{ "quote_id": "Q-2026-0042" }`), returned in webhooks. */
+export const metadataIn = z
+  .record(z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/), z.string().max(500))
+  .refine((m) => Object.keys(m).length <= 20, { message: "At most 20 keys." });
+
 const settingsShape = {
   title: z.string().trim().min(1).max(200),
   message: z.string().trim().max(2000),
@@ -34,6 +39,7 @@ const settingsShape = {
   expiry_days: z.number().int().min(1).max(LIMITS.maxExpiryDays),
   reminder_days: z.number().int().min(0).max(30),
   signers: z.array(signerIn).max(LIMITS.maxSignersPerEnvelope),
+  metadata: metadataIn,
 };
 
 export const createEnvelopeIn = z
@@ -45,6 +51,7 @@ export const createEnvelopeIn = z
     expiry_days: settingsShape.expiry_days.optional(),
     reminder_days: settingsShape.reminder_days.optional(),
     signers: settingsShape.signers.optional(),
+    metadata: settingsShape.metadata.optional(),
     documents: z.array(documentIn).max(LIMITS.maxDocumentsPerEnvelope).optional(),
     send: z.boolean().optional(),
   })

@@ -60,10 +60,14 @@ export async function ensureCustomer(userId: string): Promise<string> {
   return again?.stripe_customer_id ?? customer.id;
 }
 
+/** Where Stripe sends the customer back; partner integrations pass their own URLs. */
+export type ReturnUrls = { successUrl: string; cancelUrl: string };
+
 const checkoutBase = (
   customer: string,
   locale: Locale,
   userId: string,
+  urls?: ReturnUrls,
 ): Stripe.Checkout.SessionCreateParams => ({
   customer,
   client_reference_id: userId,
@@ -72,8 +76,9 @@ const checkoutBase = (
   customer_update: { address: "auto", name: "auto" },
   billing_address_collection: "auto",
   tax_id_collection: { enabled: true },
-  success_url: billingUrl(locale, "?checkout=success&session_id={CHECKOUT_SESSION_ID}"),
-  cancel_url: billingUrl(locale, "?checkout=canceled"),
+  success_url:
+    urls?.successUrl ?? billingUrl(locale, "?checkout=success&session_id={CHECKOUT_SESSION_ID}"),
+  cancel_url: urls?.cancelUrl ?? billingUrl(locale, "?checkout=canceled"),
 });
 
 let cachedProPrice: string | undefined;
@@ -94,12 +99,16 @@ async function proPriceId(stripe: Stripe): Promise<string> {
   return cachedProPrice;
 }
 
-export async function createSubscriptionCheckout(userId: string, locale: Locale): Promise<string> {
+export async function createSubscriptionCheckout(
+  userId: string,
+  locale: Locale,
+  urls?: ReturnUrls,
+): Promise<string> {
   const stripe = requireStripe();
   const price = await proPriceId(stripe);
   const customer = await ensureCustomer(userId);
   const session = await stripe.checkout.sessions.create({
-    ...checkoutBase(customer, locale, userId),
+    ...checkoutBase(customer, locale, userId, urls),
     mode: "subscription",
     line_items: [{ price, quantity: 1 }],
     allow_promotion_codes: true,
@@ -114,6 +123,7 @@ export async function createPackCheckout(
   userId: string,
   locale: Locale,
   packSlug: string,
+  urls?: ReturnUrls,
 ): Promise<string> {
   const admin = createAdminClient();
   const { data: pack } = await admin
@@ -138,7 +148,7 @@ export async function createPackCheckout(
     credits: String(pack.credits),
   };
   const session = await stripe.checkout.sessions.create({
-    ...checkoutBase(customer, locale, userId),
+    ...checkoutBase(customer, locale, userId, urls),
     mode: "payment",
     line_items: [{ price: pack.stripe_price_id, quantity: 1 }],
     allow_promotion_codes: true,
@@ -165,7 +175,11 @@ function docufirmaPortalConfig(stripe: Stripe): Promise<string | undefined> {
   return portalConfigId;
 }
 
-export async function createPortalSession(userId: string, locale: Locale): Promise<string> {
+export async function createPortalSession(
+  userId: string,
+  locale: Locale,
+  returnUrl?: string,
+): Promise<string> {
   const stripe = requireStripe();
   const [customer, configuration] = await Promise.all([
     ensureCustomer(userId),
@@ -174,7 +188,7 @@ export async function createPortalSession(userId: string, locale: Locale): Promi
   const session = await stripe.billingPortal.sessions.create({
     customer,
     locale,
-    return_url: billingUrl(locale),
+    return_url: returnUrl ?? billingUrl(locale),
     ...(configuration ? { configuration } : {}),
   });
   return session.url;

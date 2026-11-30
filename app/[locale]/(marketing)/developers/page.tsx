@@ -33,6 +33,22 @@ const SECTIONS = [
   "errors",
   "limits",
   "webhooks",
+  "partners",
+] as const;
+
+const PARTNER_ENDPOINTS = [
+  ["GET", "/accounts", "list"],
+  ["POST", "/accounts", "create"],
+  ["GET", "/accounts/{id}", "get"],
+  ["PATCH", "/accounts/{id}", "update"],
+  ["DELETE", "/accounts/{id}", "delete"],
+  ["POST", "/accounts/{id}/checkout", "checkout"],
+  ["POST", "/accounts/{id}/billing-portal", "portal"],
+  ["PUT", "/accounts/{id}/auto-recharge", "recharge"],
+  ["GET", "/packs", "packs"],
+  ["GET · PUT · DELETE", "/webhook", "webhook"],
+  ["POST", "/webhook/rotate-secret", "rotate"],
+  ["POST", "/webhook/test", "test"],
 ] as const;
 
 const ENDPOINTS = [
@@ -183,6 +199,64 @@ export function verifyDocuFirma(rawBody, header, secret) {
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1));
 }`;
 
+  const partnerExample = `// Server only: DOCUFIRMA_PARTNER_KEY never reaches the browser.
+const BASE = "${appUrl().replace(/\/$/, "")}";
+const auth = { Authorization: \`Bearer \${process.env.DOCUFIRMA_PARTNER_KEY}\` };
+
+async function df(path: string, init: RequestInit & { account?: string } = {}) {
+  const res = await fetch(BASE + path, {
+    ...init,
+    headers: {
+      ...auth,
+      "Content-Type": "application/json",
+      ...(init.account ? { "DocuFirma-Account": init.account } : {}),
+    },
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(\`\${body.error.code}: \${body.error.message}\`);
+  return body;
+}
+
+// 1. The customer enables the module → sub-account (store account.id on the tenant).
+export const enableModule = (tenant: Tenant) =>
+  df("/api/partner/v1/accounts", {
+    method: "POST",
+    body: JSON.stringify({
+      external_id: tenant.id,
+      email: tenant.billingEmail,
+      first_name: tenant.ownerFirstName,
+      last_name: tenant.ownerLastName,
+      company_name: tenant.companyName,
+      tax_id: tenant.taxId,
+    }),
+  });
+
+// 2. Pro plan or packs, paid by the customer on Stripe.
+export const checkoutUrl = (accountId: string, type: "subscription" | "pack", pack?: string) =>
+  df(\`/api/partner/v1/accounts/\${accountId}/checkout\`, {
+    method: "POST",
+    body: JSON.stringify({
+      type,
+      pack,
+      success_url: "https://noticrm.com/settings/docufirma?paid=1",
+      cancel_url: "https://noticrm.com/settings/docufirma",
+    }),
+  }).then((s) => s.url as string);
+
+// 3. Send a quote for signature on the customer's behalf.
+export const sendQuote = (accountId: string, quote: Quote, pdfBase64: string) =>
+  df("/api/v1/envelopes", {
+    method: "POST",
+    account: accountId,
+    body: JSON.stringify({
+      title: \`Presupuesto \${quote.number}\`,
+      metadata: { quote_id: quote.id },
+      signers: [{ first_name: quote.client.firstName, last_name: quote.client.lastName, email: quote.client.email }],
+      documents: [{ name: \`\${quote.number}.pdf\`, content_base64: pdfBase64 }],
+      send: true,
+    }),
+  });`;
+
   return (
     <div className="bg-gradient-to-b from-bg-soft to-bg">
       <div className="container-page space-y-10 py-14 sm:py-20">
@@ -317,7 +391,7 @@ export function verifyDocuFirma(rawBody, header, secret) {
             <Section id="webhooks" title={t("sections.webhooks.h")}>
               <p className="leading-relaxed text-ink-muted">{t("sections.webhooks.p")}</p>
               <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-                {WEBHOOK_EVENTS.map((e) => (
+                {[...WEBHOOK_EVENTS, "account.updated" as const].map((e) => (
                   <div key={e} className="contents">
                     <dt className="font-mono font-semibold">{e}</dt>
                     <dd className="text-ink-muted">
@@ -329,6 +403,38 @@ export function verifyDocuFirma(rawBody, header, secret) {
               <Code>{webhookPayload}</Code>
               <p className="leading-relaxed text-ink-muted">{t("sections.webhooks.verify")}</p>
               <Code label="Node.js">{webhookVerify}</Code>
+            </Section>
+
+            <Section id="partners" title={t("sections.partners.h")}>
+              <p className="leading-relaxed text-ink-muted">{t("sections.partners.p")}</p>
+              <ol className="list-decimal space-y-2 pl-5 leading-relaxed text-ink-muted">
+                {(["s1", "s2", "s3", "s4"] as const).map((k) => (
+                  <li key={k}>{t(`sections.partners.steps.${k}`)}</li>
+                ))}
+              </ol>
+              <h3 className="pt-2 text-lg">{t("sections.partners.endpoints")}</h3>
+              <div className="overflow-x-auto rounded-xl border border-border bg-bg">
+                <table className="w-full text-left text-sm">
+                  <tbody className="divide-y divide-border">
+                    {PARTNER_ENDPOINTS.map(([method, path, key]) => (
+                      <tr key={`${method} ${path}`}>
+                        <td className="px-4 py-3 align-top font-mono text-xs font-semibold whitespace-nowrap">
+                          {method}
+                        </td>
+                        <td className="px-4 py-3 align-top font-mono text-xs whitespace-nowrap">
+                          {path}
+                        </td>
+                        <td className="px-4 py-3 align-top text-ink-muted">
+                          {t(`sections.partners.items.${key}`)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <h3 className="pt-2 text-lg">{t("sections.partners.example")}</h3>
+              <Code label="lib/docufirma.ts">{partnerExample}</Code>
+              <p className="text-sm text-ink-muted">{t("sections.partners.note")}</p>
             </Section>
           </div>
         </div>

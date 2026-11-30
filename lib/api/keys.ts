@@ -21,3 +21,16 @@ export function isApiKeyFormat(value: string) {
 export function generateWebhookSecret() {
   return `dfwh_${randomBytes(30).toString("base64url")}`;
 }
+
+/** Partner platform keys (`df_partner_<32 chars>`), server-to-server only. */
+export const PARTNER_KEY_PREFIX = "df_partner_";
+const PARTNER_KEY_RE = /^df_partner_[A-Za-z0-9_-]{32}$/;
+
+export function generatePartnerKey() {
+  const key = `${PARTNER_KEY_PREFIX}${randomBytes(24).toString("base64url")}`;
+  return { key, prefix: key.slice(0, 15), hash: hashApiKey(key) };
+}
+
+export function isPartnerKeyFormat(value: string) {
+  return PARTNER_KEY_RE.test(value);
+}
