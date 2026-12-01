@@ -1558,7 +1558,7 @@
         "p": "If you run software with your own customers (a CRM, for example), you can offer DocuFirma signatures as one more module. With a partner key (df_partner_…, issued by us) you create a DocuFirma account for each customer who enables the module and work on their behalf. Each customer pays their Pro plan and packs directly to DocuFirma, with invoices in their name; you do not handle payments.",
         "steps": {
           "s1": "Activation: create the customer's sub-account with POST /accounts and store its id. It is idempotent per external_id (the customer's id in your software).",
-          "s2": "Payment: request a Stripe link with POST /accounts/{id}/checkout (Pro plan or a pack) and open it in your interface. Afterwards Stripe returns to your success_url, which must be on one of your registered domains. The billing portal (card, invoices, cancellation) opens with POST /accounts/{id}/billing-portal.",
+          "s2": "Payment: request a Stripe link with POST /accounts/{id}/checkout (Pro plan or a pack) and open it in your interface. Afterwards Stripe returns to your success_url, which must be on one of your registered domains. To take the payment inside your own page, send \"ui_mode\": \"embedded\" and a return_url: you get client_secret and publishable_key to mount Stripe Embedded Checkout, and GET /accounts/{id}/checkout/{session_id} confirms the payment if the bank redirects (3-D Secure). The billing portal (card, invoices, cancellation) opens with POST /accounts/{id}/billing-portal.",
           "s3": "Usage: call any v1 endpoint with your partner key and the DocuFirma-Account: <sub-account id> header. Store your reference in metadata (e.g. the quote id) to recognise it in webhooks.",
           "s4": "Notifications: set one partner webhook (PUT /webhook). It receives the events of all your customers, with an account field, plus account.updated when their plan changes, they buy a pack or an automatic top-up runs."
         },
@@ -1569,7 +1569,8 @@
           "get": "Sub-account: plan, signatures, SMS and automatic top-up.",
           "update": "Updates name, company, tax id or language.",
           "delete": "Disables the module: cancels the plan and erases the account's data.",
-          "checkout": "Stripe payment link for the Pro plan or a pack.",
+          "checkout": "Payment for the Pro plan or a pack: a Stripe link or, with ui_mode embedded, a client_secret for Embedded Checkout.",
+          "checkout_status": "Status of a payment (open, complete or expired) to confirm it after a redirect.",
           "portal": "Link to the Stripe billing portal.",
           "recharge": "Automatic top-up of signatures or SMS at a minimum balance.",
           "packs": "Packs on sale (VAT included).",

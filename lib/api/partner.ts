@@ -6,10 +6,13 @@ import { hasActivePlan } from "@/lib/credits";
 import { saveAutoRechargeSettings } from "@/lib/credits/auto-recharge";
 import {
   BillingError,
+  createEmbeddedCheckout,
   createPackCheckout,
   createPortalSession,
   createSubscriptionCheckout,
+  getCheckoutStatus,
 } from "@/lib/stripe/billing";
+import { stripePublishableKey } from "@/lib/stripe/publishable-key";
 import { fullName } from "@/lib/utils";
 import { serializeAccount } from "./accounts";
 import type { PartnerContext } from "./auth";
@@ -56,14 +59,24 @@ export const checkoutIn = z
   .object({
     type: z.enum(["subscription", "pack"]),
     pack: z.string().trim().max(40).optional(),
-    success_url: z.url().max(1000),
-    cancel_url: z.url().max(1000),
+    /** "embedded": Stripe Embedded Checkout mounted in the partner's page (client secret). */
+    ui_mode: z.enum(["embedded"]).optional(),
+    success_url: z.url().max(1000).optional(),
+    cancel_url: z.url().max(1000).optional(),
+    /** Embedded only: where Stripe returns after a redirect-based payment (3-D Secure, bank app). */
+    return_url: z.url().max(1000).optional(),
   })
   .strict()
-  .refine((v) => v.type === "subscription" || Boolean(v.pack), {
-    path: ["pack"],
-    message: "Required for type `pack`.",
+  .superRefine((v, ctx) => {
+    if (v.type === "pack" && !v.pack)
+      ctx.addIssue({ code: "custom", path: ["pack"], message: "Required for type `pack`." });
+    const required = v.ui_mode === "embedded" ? ["return_url"] : ["success_url", "cancel_url"];
+    for (const field of required)
+      if (!v[field as "return_url"])
+        ctx.addIssue({ code: "custom", path: [field], message: "Required." });
   });
+
+export const CHECKOUT_SESSION_ID = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 
 export const portalIn = z.object({ return_url: z.url().max(1000) }).strict();
 
@@ -109,6 +122,12 @@ function billingError(e: unknown): never {
       "payments_error",
       "The payment provider is not available. Retry later.",
     );
+  }
+  // Stripe SDK errors (invalid parameters, card errors, outages): logged, never leaked as a 500.
+  const stripeType = (e as { type?: unknown } | null)?.type;
+  if (typeof stripeType === "string" && stripeType.startsWith("Stripe")) {
+    console.error(`[partner] stripe ${stripeType}:`, (e as Error).message);
+    throw new ApiError(502, "payments_error", "The payment provider rejected the request.");
   }
   throw e;
 }
@@ -252,11 +271,45 @@ export async function createCheckout(
   input: z.infer<typeof checkoutIn>,
 ) {
   const account = await ownedAccount(ctx, id);
-  const urls = {
-    successUrl: assertReturnUrl(input.success_url, ctx.partner.return_hosts, "success_url"),
-    cancelUrl: assertReturnUrl(input.cancel_url, ctx.partner.return_hosts, "cancel_url"),
-  };
+  const hosts = ctx.partner.return_hosts;
   const locale = account.locale === "en" ? "en" : "es";
+  if (input.ui_mode === "embedded") {
+    const returnUrl = assertReturnUrl(input.return_url!, hosts, "return_url");
+    // Checked before creating anything: the browser needs it to mount the session.
+    const publishableKey = stripePublishableKey();
+    if (!publishableKey)
+      throw new ApiError(
+        503,
+        "payments_unavailable",
+        "Embedded checkout is not configured yet. Use the hosted checkout (no ui_mode).",
+      );
+    if (input.type === "subscription" && (await hasActivePlan(ctx.admin, id)))
+      throw new ApiError(409, "already_subscribed", "The account already has an active Pro plan.");
+    try {
+      const session = await createEmbeddedCheckout(
+        id,
+        locale,
+        input.type === "subscription"
+          ? { type: "subscription" }
+          : { type: "pack", slug: input.pack! },
+        returnUrl,
+      );
+      return {
+        object: "checkout_session" as const,
+        type: input.type,
+        ui_mode: "embedded" as const,
+        session_id: session.sessionId,
+        client_secret: session.clientSecret,
+        publishable_key: publishableKey,
+      };
+    } catch (e) {
+      billingError(e);
+    }
+  }
+  const urls = {
+    successUrl: assertReturnUrl(input.success_url!, hosts, "success_url"),
+    cancelUrl: assertReturnUrl(input.cancel_url!, hosts, "cancel_url"),
+  };
   if (input.type === "subscription" && (await hasActivePlan(ctx.admin, id)))
     throw new ApiError(409, "already_subscribed", "The account already has an active Pro plan.");
   try {
@@ -268,6 +321,26 @@ export async function createCheckout(
   } catch (e) {
     billingError(e);
   }
+}
+
+/** Status of a checkout session of this account (to confirm a payment after a redirect). */
+export async function getCheckout(ctx: PartnerContext, id: string, sessionId: string) {
+  await ownedAccount(ctx, id);
+  if (!CHECKOUT_SESSION_ID.test(sessionId)) throw notFound("Checkout session");
+  let found;
+  try {
+    found = await getCheckoutStatus(id, sessionId);
+  } catch (e) {
+    billingError(e);
+  }
+  if (!found) throw notFound("Checkout session");
+  return {
+    object: "checkout_session" as const,
+    id: found.id,
+    type: found.mode === "subscription" ? ("subscription" as const) : ("pack" as const),
+    status: found.status,
+    payment_status: found.payment_status,
+  };
 }
 
 export async function createBillingPortal(

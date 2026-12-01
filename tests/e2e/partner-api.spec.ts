@@ -147,6 +147,34 @@ test.describe("partner API", () => {
     });
     expect(evil.status()).toBe(422);
     expect((await evil.json()).error.code).toBe("invalid_return_url");
+    // Embedded checkout: return_url required and on the partner's domains, no hosted URLs needed.
+    const checkoutPath = `/api/partner/v1/accounts/${account.id}/checkout`;
+    const noReturn = await crm.post(checkoutPath, { type: "subscription", ui_mode: "embedded" });
+    expect(noReturn.status()).toBe(422);
+    expect((await noReturn.json()).error.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: "return_url" })]),
+    );
+    const evilReturn = await crm.post(checkoutPath, {
+      type: "pack",
+      pack: "pack-25",
+      ui_mode: "embedded",
+      return_url: "https://evil.example/{CHECKOUT_SESSION_ID}",
+    });
+    expect((await evilReturn.json()).error.code).toBe("invalid_return_url");
+    const hostedMissing = await crm.post(checkoutPath, { type: "subscription" });
+    expect(hostedMissing.status()).toBe(422);
+    if (!process.env.STRIPE_PUBLISHABLE_KEY && !process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) {
+      // Without a publishable key the embedded mode is refused before creating anything.
+      const unconfigured = await crm.post(checkoutPath, {
+        type: "subscription",
+        ui_mode: "embedded",
+        return_url: "https://app.noticrm.com/pago?session_id={CHECKOUT_SESSION_ID}",
+      });
+      expect(unconfigured.status()).toBe(503);
+      expect((await unconfigured.json()).error.code).toBe("payments_unavailable");
+    }
+    expect((await crm.get(`${checkoutPath}/not-a-session`)).status()).toBe(404);
+
     const portal = await crm.post(`/api/partner/v1/accounts/${account.id}/billing-portal`, {
       return_url: "http://noticrm.com/back",
     });

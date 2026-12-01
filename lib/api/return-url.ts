@@ -1,5 +1,8 @@
 import { ApiError } from "./http";
 
+/** Stripe replaces this literal marker; URL normalisation would percent-encode its braces. */
+const SESSION_MARKER = "{CHECKOUT_SESSION_ID}";
+
 /**
  * Checkout / portal return URLs must belong to the partner (its registered hosts or their
  * subdomains) and use HTTPS: no open redirects through DocuFirma's payment pages.
@@ -23,5 +26,5 @@ export function assertReturnUrl(raw: string, hosts: string[], field: string) {
       "invalid_return_url",
       `\`${field}\` must point to one of your registered domains (${hosts.join(", ")}).`,
     );
-  return url.toString();
+  return url.toString().replaceAll(encodeURI(SESSION_MARKER), SESSION_MARKER);
 }

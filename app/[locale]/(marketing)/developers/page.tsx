@@ -43,6 +43,7 @@ const PARTNER_ENDPOINTS = [
   ["PATCH", "/accounts/{id}", "update"],
   ["DELETE", "/accounts/{id}", "delete"],
   ["POST", "/accounts/{id}/checkout", "checkout"],
+  ["GET", "/accounts/{id}/checkout/{session_id}", "checkout_status"],
   ["POST", "/accounts/{id}/billing-portal", "portal"],
   ["PUT", "/accounts/{id}/auto-recharge", "recharge"],
   ["GET", "/packs", "packs"],

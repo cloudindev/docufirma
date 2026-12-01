@@ -1558,7 +1558,7 @@
         "p": "Si tienes un software con tus propios clientes (por ejemplo, un CRM), puedes ofrecerles la firma de DocuFirma como un módulo más. Con una clave de partner (df_partner_…, la facilitamos nosotros) creas una cuenta de DocuFirma para cada cliente que activa el módulo y trabajas en su nombre. Cada cliente paga su Plan Pro y sus packs directamente a DocuFirma, con facturas a su nombre; tú no gestionas cobros.",
         "steps": {
           "s1": "Activación: crea la subcuenta del cliente con POST /accounts y guarda su id. Es idempotente por external_id (el id del cliente en tu software).",
-          "s2": "Pago: pide un enlace de Stripe con POST /accounts/{id}/checkout (Plan Pro o un pack) y ábrelo en tu interfaz. Al terminar, Stripe vuelve a tu success_url, que debe estar en uno de tus dominios registrados. El portal de facturación (tarjeta, facturas, baja) se abre con POST /accounts/{id}/billing-portal.",
+          "s2": "Pago: pide un enlace de Stripe con POST /accounts/{id}/checkout (Plan Pro o un pack) y ábrelo en tu interfaz. Al terminar, Stripe vuelve a tu success_url, que debe estar en uno de tus dominios registrados. Para cobrar sin salir de tu página, envía \"ui_mode\": \"embedded\" y un return_url: recibes client_secret y publishable_key para montar Stripe Embedded Checkout, y GET /accounts/{id}/checkout/{session_id} confirma el pago si el banco redirige (3-D Secure). El portal de facturación (tarjeta, facturas, baja) se abre con POST /accounts/{id}/billing-portal.",
           "s3": "Uso: llama a cualquier endpoint de la API v1 con tu clave de partner y la cabecera DocuFirma-Account: <id de la subcuenta>. Guarda tu referencia en metadata (por ejemplo, el id del presupuesto) para reconocerla en los webhooks.",
           "s4": "Avisos: configura un único webhook de partner (PUT /webhook). Recibe los eventos de todos tus clientes, con el campo account, y además account.updated cuando cambia su plan, compran un pack o hay una recarga automática."
         },
@@ -1569,7 +1569,8 @@
           "get": "Subcuenta: plan, firmas, SMS y recarga automática.",
           "update": "Actualiza nombre, empresa, NIF o idioma.",
           "delete": "Desactiva el módulo: cancela el plan y borra los datos de la cuenta.",
-          "checkout": "Enlace de pago de Stripe para el Plan Pro o un pack.",
+          "checkout": "Pago del Plan Pro o de un pack: enlace de Stripe o, con ui_mode embedded, client_secret para Embedded Checkout.",
+          "checkout_status": "Estado de un pago (open, complete o expired) para confirmarlo al volver de una redirección.",
           "portal": "Enlace al portal de facturación de Stripe.",
           "recharge": "Recarga automática de firmas o SMS al llegar a un mínimo.",
           "packs": "Packs a la venta (IVA incluido).",

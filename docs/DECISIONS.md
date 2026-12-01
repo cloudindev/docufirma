@@ -306,3 +306,9 @@ declined|expired|canceled` (+ `ping` de prueba), firmados con `DocuFirma-Signatu
   `account.updated` (suscripción, compras, recargas automáticas) para refrescar plan y saldos en el CRM.
 - `envelopes.metadata` (≤ 20 claves, ≤ 4 KB) guarda referencias del CRM (p. ej. `quote_id`) y vuelve en la API y en
   los webhooks.
+- Checkout embebido (`ui_mode: "embedded"` + `return_url`): sesión de Stripe `ui_mode: "embedded_page"` (API dahlia)
+  con `redirect_on_completion: "if_required"`, sin `success_url`/`cancel_url`; responde `session_id`, `client_secret` y
+  `publishable_key` (`STRIPE_PUBLISHABLE_KEY` o `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, que debe ser del mismo modo
+  live/test que `STRIPE_SECRET_KEY`; si falta o no coincide, 503 antes de crear la sesión). El marcador
+  `{CHECKOUT_SESSION_ID}` se conserva literal. Mismos productos, metadata y webhook (`checkout.session.completed`).
+  `GET /accounts/{id}/checkout/{session_id}` devuelve `open | complete | expired` solo para sesiones de esa cuenta.

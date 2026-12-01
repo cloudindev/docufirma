@@ -474,20 +474,39 @@ function partnerPaths(serverUrl: string) {
       parameters: [id],
       post: {
         tags,
-        summary: "Stripe Checkout link for the Pro plan or a pack",
+        summary: "Stripe Checkout for the Pro plan or a pack (hosted link or embedded)",
+        description:
+          'Hosted (default): send success_url and cancel_url, get { url }. Embedded: send ui_mode "embedded" and return_url (may contain the literal {CHECKOUT_SESSION_ID}); get { session_id, client_secret, publishable_key } to mount Stripe Embedded Checkout. Stripe only redirects to return_url when the payment method requires it. Fulfilment is the same in both modes.',
         requestBody: body(
           {
             type: { type: "string", enum: ["subscription", "pack"] },
             pack: { type: "string", examples: ["pack-25", "sms-100"] },
-            success_url: { type: "string", format: "uri" },
-            cancel_url: { type: "string", format: "uri" },
+            ui_mode: { type: "string", enum: ["embedded"] },
+            success_url: { type: "string", format: "uri", description: "Hosted mode." },
+            cancel_url: { type: "string", format: "uri", description: "Hosted mode." },
+            return_url: { type: "string", format: "uri", description: "Embedded mode." },
           },
-          ["type", "success_url", "cancel_url"],
+          ["type"],
         ),
         responses: {
-          "201": obj("{ url }"),
+          "201": obj("{ url } or { session_id, client_secret, publishable_key }"),
           "409": obj("Already subscribed"),
           "422": obj("Invalid"),
+        },
+      },
+    },
+    "/accounts/{id}/checkout/{session_id}": {
+      servers,
+      parameters: [
+        id,
+        { name: "session_id", in: "path", required: true, schema: { type: "string" } },
+      ],
+      get: {
+        tags,
+        summary: "Status of a checkout session (open, complete or expired)",
+        responses: {
+          "200": obj("{ id, type, status, payment_status }"),
+          "404": obj("Not found"),
         },
       },
     },

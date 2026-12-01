@@ -62,12 +62,20 @@ export async function ensureCustomer(userId: string): Promise<string> {
 
 /** Where Stripe sends the customer back; partner integrations pass their own URLs. */
 export type ReturnUrls = { successUrl: string; cancelUrl: string };
+/**
+ * Embedded Checkout (mounted by a partner in its own page): Stripe only redirects when the payment
+ * method requires it (3-D Secure, bank apps), to `returnUrl` (may carry {CHECKOUT_SESSION_ID}).
+ */
+export type EmbeddedReturn = { embedded: true; returnUrl: string };
+export type CheckoutTarget = ReturnUrls | EmbeddedReturn;
+
+export type EmbeddedCheckout = { sessionId: string; clientSecret: string };
 
 const checkoutBase = (
   customer: string,
   locale: Locale,
   userId: string,
-  urls?: ReturnUrls,
+  target?: CheckoutTarget,
 ): Stripe.Checkout.SessionCreateParams => ({
   customer,
   client_reference_id: userId,
@@ -76,10 +84,31 @@ const checkoutBase = (
   customer_update: { address: "auto", name: "auto" },
   billing_address_collection: "auto",
   tax_id_collection: { enabled: true },
-  success_url:
-    urls?.successUrl ?? billingUrl(locale, "?checkout=success&session_id={CHECKOUT_SESSION_ID}"),
-  cancel_url: urls?.cancelUrl ?? billingUrl(locale, "?checkout=canceled"),
+  // Stripe rejects success_url / cancel_url on embedded sessions.
+  ...(target && "embedded" in target
+    ? {
+        ui_mode: "embedded_page",
+        redirect_on_completion: "if_required",
+        return_url: target.returnUrl,
+      }
+    : {
+        success_url:
+          target?.successUrl ??
+          billingUrl(locale, "?checkout=success&session_id={CHECKOUT_SESSION_ID}"),
+        cancel_url: target?.cancelUrl ?? billingUrl(locale, "?checkout=canceled"),
+      }),
 });
+
+function hostedUrl(session: Stripe.Checkout.Session): string {
+  if (!session.url) throw new BillingError("stripe_error", "Checkout session without URL");
+  return session.url;
+}
+
+function embedded(session: Stripe.Checkout.Session): EmbeddedCheckout {
+  if (!session.client_secret)
+    throw new BillingError("stripe_error", "Embedded checkout session without client secret");
+  return { sessionId: session.id, clientSecret: session.client_secret };
+}
 
 let cachedProPrice: string | undefined;
 
@@ -99,32 +128,38 @@ async function proPriceId(stripe: Stripe): Promise<string> {
   return cachedProPrice;
 }
 
-export async function createSubscriptionCheckout(
+async function subscriptionSession(
   userId: string,
   locale: Locale,
-  urls?: ReturnUrls,
-): Promise<string> {
+  target?: CheckoutTarget,
+): Promise<Stripe.Checkout.Session> {
   const stripe = requireStripe();
   const price = await proPriceId(stripe);
   const customer = await ensureCustomer(userId);
-  const session = await stripe.checkout.sessions.create({
-    ...checkoutBase(customer, locale, userId, urls),
+  return stripe.checkout.sessions.create({
+    ...checkoutBase(customer, locale, userId, target),
     mode: "subscription",
     line_items: [{ price, quantity: 1 }],
     allow_promotion_codes: true,
     subscription_data: { metadata: { app: STRIPE_APP, user_id: userId, plan: PLAN.slug } },
     metadata: { app: STRIPE_APP, user_id: userId, kind: "subscription" },
   });
-  if (!session.url) throw new BillingError("stripe_error", "Checkout session without URL");
-  return session.url;
 }
 
-export async function createPackCheckout(
+export async function createSubscriptionCheckout(
+  userId: string,
+  locale: Locale,
+  urls?: ReturnUrls,
+): Promise<string> {
+  return hostedUrl(await subscriptionSession(userId, locale, urls));
+}
+
+async function packSession(
   userId: string,
   locale: Locale,
   packSlug: string,
-  urls?: ReturnUrls,
-): Promise<string> {
+  target?: CheckoutTarget,
+): Promise<Stripe.Checkout.Session> {
   const admin = createAdminClient();
   const { data: pack } = await admin
     .from("credit_packs")
@@ -147,8 +182,8 @@ export async function createPackCheckout(
     pack_id: pack.id,
     credits: String(pack.credits),
   };
-  const session = await stripe.checkout.sessions.create({
-    ...checkoutBase(customer, locale, userId, urls),
+  return stripe.checkout.sessions.create({
+    ...checkoutBase(customer, locale, userId, target),
     mode: "payment",
     line_items: [{ price: pack.stripe_price_id, quantity: 1 }],
     allow_promotion_codes: true,
@@ -157,8 +192,64 @@ export async function createPackCheckout(
     payment_intent_data: { metadata, setup_future_usage: "off_session" },
     metadata,
   });
-  if (!session.url) throw new BillingError("stripe_error", "Checkout session without URL");
-  return session.url;
+}
+
+export async function createPackCheckout(
+  userId: string,
+  locale: Locale,
+  packSlug: string,
+  urls?: ReturnUrls,
+): Promise<string> {
+  return hostedUrl(await packSession(userId, locale, packSlug, urls));
+}
+
+/** Embedded Checkout session for the Pro plan or a pack (same products, metadata and webhooks). */
+export async function createEmbeddedCheckout(
+  userId: string,
+  locale: Locale,
+  product: { type: "subscription" } | { type: "pack"; slug: string },
+  returnUrl: string,
+): Promise<EmbeddedCheckout> {
+  const target: EmbeddedReturn = { embedded: true, returnUrl };
+  return embedded(
+    product.type === "subscription"
+      ? await subscriptionSession(userId, locale, target)
+      : await packSession(userId, locale, product.slug, target),
+  );
+}
+
+const STATUSES = ["open", "complete", "expired"] as const;
+
+export type CheckoutStatus = {
+  id: string;
+  status: (typeof STATUSES)[number];
+  payment_status: string;
+  mode: string;
+};
+
+/** Status of a checkout session created for `userId`; null when it is not theirs (or unknown). */
+export async function getCheckoutStatus(
+  userId: string,
+  sessionId: string,
+): Promise<CheckoutStatus | null> {
+  const stripe = requireStripe();
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await stripe.checkout.sessions.retrieve(sessionId);
+  } catch (error) {
+    if ((error as { statusCode?: number }).statusCode === 404) return null;
+    throw new BillingError("stripe_error", (error as Error).message);
+  }
+  const owner = session.metadata?.user_id ?? session.client_reference_id;
+  if (session.metadata?.app !== STRIPE_APP || owner !== userId) return null;
+  const status = STATUSES.find((st) => st === session.status);
+  if (!status) return null;
+  return {
+    id: session.id,
+    status,
+    payment_status: session.payment_status,
+    mode: session.mode,
+  };
 }
 
 let portalConfigId: Promise<string | undefined> | null = null;
